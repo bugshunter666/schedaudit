@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from typing import List, Optional
 
 from . import __version__
@@ -12,6 +13,15 @@ from .audit import Finding, Job, audit, read_crontabs, read_timers
 EXIT_CLEAN = 0
 EXIT_PROBLEMS = 1
 EXIT_USAGE = 3
+
+
+class Parser(argparse.ArgumentParser):
+    """Usage errors exit 3, not argparse's default 2, so each code means one thing."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        print(f"{self.prog}: {message}", file=sys.stderr)
+        raise SystemExit(EXIT_USAGE)
 
 
 def render(jobs: List[Job], findings: List[Finding], notes: List[str]) -> str:
@@ -75,7 +85,7 @@ def as_json(jobs: List[Job], findings: List[Finding], notes: List[str]) -> dict:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    p = argparse.ArgumentParser(
+    p = Parser(
         prog="schedaudit",
         description="Audit the scheduled jobs on this machine: dead commands, failing timers, duplicates.",
         epilog="Examples:\n"
@@ -91,7 +101,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = p.parse_args(argv)
 
     if args.timers_only and args.cron_only:
-        print("schedaudit: --timers-only and --cron-only together leave nothing to check", file=__import__("sys").stderr)
+        print("schedaudit: --timers-only and --cron-only together leave nothing to check", file=sys.stderr)
         return EXIT_USAGE
 
     jobs: List[Job] = []

@@ -94,6 +94,9 @@ schedaudit --timers-only
 
 Exit codes: `0` nothing found, `1` at least one problem, `3` usage error.
 
+Code 2 is not used by this tool. A usage error exits 3, because the parser's default of 2
+would otherwise be indistinguishable from a real result.
+
 ## Limits, honestly
 
 - Compound commands (`a && b`, `a | b`, `a; b`, `$(...)`) are not checked for existence,

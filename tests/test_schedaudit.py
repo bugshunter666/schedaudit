@@ -128,5 +128,15 @@ class CliTests(unittest.TestCase):
         self.assertEqual(payload["findings"][0]["code"], "missing-command")
 
 
+class ExitCodeTests(unittest.TestCase):
+    def test_bad_flag_exits_three(self):
+        import contextlib
+        import io
+        with self.assertRaises(SystemExit) as caught:
+            with contextlib.redirect_stderr(io.StringIO()):
+                main(["--nonsense-flag"])
+        self.assertEqual(caught.exception.code, 3)
+
+
 if __name__ == "__main__":
     unittest.main()
