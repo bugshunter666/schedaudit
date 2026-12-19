@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "schedaudit"
+version = "0.1.0"
+description = "Audit the scheduled jobs on this machine: dead commands, failing timers, duplicates"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "Ahmed Ayman" }]
+keywords = ["cron", "crontab", "systemd", "timers", "sysadmin", "audit", "cli"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Systems Administration",
+]
+
+[project.scripts]
+schedaudit = "schedaudit.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ahmedayman/schedaudit"
+
+[tool.setuptools]
+packages = ["schedaudit"]

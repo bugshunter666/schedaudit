@@ -1,0 +1,132 @@
+import io
+import json
+import os
+import stat
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+from schedaudit.audit import Job, audit, command_path, parse_crontab, parse_timers, resolve
+from schedaudit.cli import main
+
+
+class ParseTests(unittest.TestCase):
+    def test_user_crontab(self):
+        text = "MAILTO=a@b\n# comment\n*/5 * * * * /usr/bin/true\n@daily /usr/bin/true --flag\n"
+        jobs = parse_crontab(text, "crontab:me", default_user="me")
+        self.assertEqual(len(jobs), 2)
+        self.assertEqual(jobs[0].schedule, "*/5 * * * *")
+        self.assertEqual(jobs[0].command, "/usr/bin/true")
+        self.assertEqual(jobs[0].user, "me")
+        self.assertEqual(jobs[1].schedule, "@daily")
+
+    def test_system_crontab_has_user_field(self):
+        text = "0 2 * * * root /usr/bin/true\n"
+        jobs = parse_crontab(text, "/etc/crontab", has_user_field=True)
+        self.assertEqual(jobs[0].user, "root")
+        self.assertEqual(jobs[0].command, "/usr/bin/true")
+
+    def test_comments_and_blank_lines_are_skipped(self):
+        self.assertEqual(parse_crontab("\n# x\n\n", "s"), [])
+
+    def test_timers_from_json(self):
+        payload = json.dumps([
+            {"unit": "backup.timer", "activates": "backup.service",
+             "next": "Mon 2026-12-21 02:00:00 EET", "last": "Sun 2026-12-20 02:00:00 EET"},
+            {"unit": "poll.timer", "activates": "poll.service",
+             "next": "Mon 2026-12-21 00:00:00 EET", "last": None},
+        ])
+        jobs = parse_timers(payload)
+        self.assertEqual(len(jobs), 2)
+        self.assertEqual(jobs[0].source, "timer:backup.timer")
+        self.assertIsNone(jobs[1].last_run)
+
+    def test_bad_json_is_ignored(self):
+        self.assertEqual(parse_timers("not json"), [])
+
+
+class CommandTests(unittest.TestCase):
+    def test_simple_command(self):
+        self.assertEqual(command_path("/usr/bin/true --x"), "/usr/bin/true")
+
+    def test_shell_wrapper_is_unwrapped(self):
+        self.assertEqual(command_path("/bin/sh -c '/usr/bin/true --x'"), "/usr/bin/true")
+
+    def test_cd_prefix_is_ignored(self):
+        self.assertIsNone(command_path("cd /srv && ./run.sh"))
+
+    def test_resolve_absolute_and_path(self):
+        self.assertEqual(resolve("/bin/sh"), "/bin/sh")
+        self.assertIsNone(resolve("/nonexistent/binary"))
+        self.assertIsNotNone(resolve("sh"))
+
+
+class AuditTests(unittest.TestCase):
+    def job(self, command="/usr/bin/true", schedule="0 2 * * *", source="crontab:me", **kw):
+        return Job(source=source, schedule=schedule, command=command, **kw)
+
+    def test_healthy_job_has_no_findings(self):
+        self.assertEqual(audit([self.job()]), [])
+
+    def test_missing_command_is_a_problem(self):
+        findings = audit([self.job(command="/usr/local/bin/gone.sh --now")])
+        self.assertEqual(findings[0].code, "missing-command")
+        self.assertEqual(findings[0].severity, "problem")
+
+    def test_failed_timer(self):
+        findings = audit([self.job(source="timer:backup.timer", failed=True)])
+        self.assertEqual([f.code for f in findings], ["failed-timer"])
+
+    def test_never_run_timer_is_a_notice(self):
+        findings = audit([self.job(source="timer:x.timer", next_run="Mon", last_run=None)])
+        self.assertEqual(findings[0].code, "never-ran")
+        self.assertEqual(findings[0].severity, "notice")
+
+    def test_duplicate_schedule_and_command(self):
+        findings = audit([self.job(user="me"), self.job(source="crontab:other", user="me")])
+        self.assertEqual(findings[0].code, "duplicate")
+
+    def test_different_schedule_is_not_duplicate(self):
+        self.assertEqual(audit([self.job(), self.job(schedule="0 3 * * *")]), [])
+
+
+class CliTests(unittest.TestCase):
+    def run_cli(self, argv):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = main(argv)
+        return code, buf.getvalue()
+
+    def test_json_shape(self):
+        code, out = self.run_cli(["--json"])
+        payload = json.loads(out)
+        self.assertEqual(payload["tool"], "schedaudit")
+        self.assertIn("jobs", payload)
+        self.assertIn("findings", payload)
+        self.assertIn(code, (0, 1))
+
+    def test_render_has_sections(self):
+        code, out = self.run_cli([])
+        self.assertIn("PROBLEMS", out)
+        self.assertIn("SUMMARY", out)
+
+    def test_both_filters_is_usage_error(self):
+        code, _ = self.run_cli(["--timers-only", "--cron-only"])
+        self.assertEqual(code, 3)
+
+    def test_missing_command_through_a_stub_crontab(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = os.path.join(tmp, "crontab")
+            with open(stub, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\necho '0 2 * * * /usr/local/bin/gone.sh'\n")
+            os.chmod(stub, os.stat(stub).st_mode | stat.S_IEXEC)
+            with mock.patch.dict(os.environ, {"PATH": tmp + ":/usr/bin:/bin", "USER": "me"}):
+                code, out = self.run_cli(["--cron-only", "--json"])
+        payload = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["findings"][0]["code"], "missing-command")
+
+
+if __name__ == "__main__":
+    unittest.main()
