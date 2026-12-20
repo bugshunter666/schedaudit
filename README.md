@@ -1,5 +1,7 @@
 # schedaudit
 
+[![test](https://github.com/bugshunter666/schedaudit/actions/workflows/test.yml/badge.svg)](https://github.com/bugshunter666/schedaudit/actions/workflows/test.yml)
+
 Audit the scheduled jobs on this machine: dead commands, failing timers, duplicates.
 
 If you were searching for it: **which cron jobs on this server are broken**, or **find cron
