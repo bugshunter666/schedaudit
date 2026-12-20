@@ -158,3 +158,117 @@ class ExitCodeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommandUnwrapping(unittest.TestCase):
+    """`sh -c "..."` is unwrapped, and an empty quoted command stays uncheckable.
+
+    Mutation testing found the length guard on the unwrap unguarded: the suite
+    checked a quoted command with content, never the two-character case where
+    stripping the quotes leaves nothing to run.
+    """
+
+    def test_a_quoted_command_is_unwrapped(self):
+        self.assertEqual(command_path('sh -c "/usr/bin/env"'), "/usr/bin/env")
+        self.assertEqual(command_path('bash -c "ls"'), "ls")
+
+    def test_an_empty_quoted_command_is_not_checkable(self):
+        self.assertIsNone(command_path('sh -c ""'))
+        self.assertIsNone(command_path("bash -c ''"))
+
+    def test_a_single_quote_character_is_not_a_pair(self):
+        self.assertEqual(command_path('sh -c "'), '"')
+
+    def test_compound_commands_are_skipped(self):
+        for command in ("a && b", "a || b", "a; b", "a | b", "echo $(date)"):
+            self.assertIsNone(command_path(command), command)
+
+
+class TimerFailure(unittest.TestCase):
+    def test_a_timer_whose_unit_is_failed_is_marked(self):
+        from schedaudit import audit as audit_module
+
+        payload = json.dumps([{
+            "unit": "backup.timer", "activates": "backup.service",
+            "next": "n/a", "last": "Sun 2026-12-20 09:00:00 EET", "passed": "",
+        }])
+
+        class Result:
+            def __init__(self, stdout="", returncode=0, stderr=""):
+                self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
+
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            if "list-timers" in argv:
+                return Result(stdout=payload)
+            return Result(stdout="failed\n")
+
+        with mock.patch.object(audit_module.subprocess, "run", fake_run):
+            jobs, notes = audit_module.read_timers()
+        timers = [j for j in jobs if j.source.startswith("timer:")]
+        self.assertEqual(len(timers), 2)   # one scope for the system, one for the user
+        self.assertTrue(all(j.failed for j in timers))
+
+    def test_a_timer_that_is_not_failed_is_not_marked(self):
+        from schedaudit import audit as audit_module
+
+        payload = json.dumps([{
+            "unit": "backup.timer", "activates": "backup.service",
+            "next": "n/a", "last": "Sun 2026-12-20 09:00:00 EET", "passed": "",
+        }])
+
+        class Result:
+            def __init__(self, stdout="", returncode=0, stderr=""):
+                self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
+
+        def fake_run(argv, **kwargs):
+            if "list-timers" in argv:
+                return Result(stdout=payload)
+            return Result(stdout="active\n")
+
+        with mock.patch.object(audit_module.subprocess, "run", fake_run):
+            jobs, notes = audit_module.read_timers()
+        timers = [j for j in jobs if j.source.startswith("timer:")]
+        self.assertEqual(len(timers), 2)
+        self.assertFalse(any(j.failed for j in timers))
+
+
+class RenderSections(unittest.TestCase):
+    def _job(self):
+        return Job(source="crontab:root", schedule="0 3 * * *", command="/bin/true", line=4)
+
+    def test_a_problem_is_listed_under_problems(self):
+        from schedaudit.audit import Finding
+        from schedaudit.cli import render
+        job = self._job()
+        out = render([job], [Finding(code="missing-binary", job=job, detail="gone")], [])
+        self.assertIn("missing-binary", out)
+        self.assertNotIn("none: every scheduled command still exists", out)
+
+    def test_no_problems_says_so(self):
+        from schedaudit.cli import render
+        out = render([self._job()], [], [])
+        self.assertIn("none: every scheduled command still exists", out)
+
+    def test_a_notice_is_not_counted_as_a_problem(self):
+        from schedaudit.audit import Finding
+        from schedaudit.cli import render, as_json
+        job = self._job()
+        notice = Finding(code="duplicate", job=job, detail="runs twice", severity="notice")
+        out = render([job], [notice], [])
+        self.assertIn("none: every scheduled command still exists", out)
+        self.assertIn("runs twice", out)   # the notice itself is still shown
+        self.assertEqual(as_json([job], [notice], [])["problems"], 0)
+
+    def test_the_json_problem_count_counts_only_problems(self):
+        from schedaudit.audit import Finding
+        from schedaudit.cli import as_json
+        job = self._job()
+        findings = [
+            Finding(code="a", job=job, detail="x"),
+            Finding(code="b", job=job, detail="y"),
+            Finding(code="c", job=job, detail="z", severity="notice"),
+        ]
+        self.assertEqual(as_json([job], findings, [])["problems"], 2)
