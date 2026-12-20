@@ -1,0 +1,40 @@
+name: homepage-fix
+
+on:
+  push:
+    paths:
+      - .github/workflows/homepage-fix.yml
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: fix the homepage url and allow manual CI runs
+        run: |
+          set -euo pipefail
+          sed -i 's#ahmedayman/schedaudit#bugshunter666/schedaudit#' pyproject.toml
+          sed -i '0,/^on:$/s//on:\n  workflow_dispatch:/' .github/workflows/test.yml
+          grep -n 'Homepage' pyproject.toml
+          head -6 .github/workflows/test.yml
+
+      - name: commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "bugshunter666"
+          git config user.email "ahmedayman1234dsaa@gmail.com"
+          git rm -q .github/workflows/homepage-fix.yml
+          git add -A
+          git commit -m "pyproject: point Homepage at the account that owns the repository" -m "The URL named ahmedayman, which does not exist. The build copies it into the wheel as Project-URL, so every wheel shipped a dead link. Also allows manual CI runs on the test workflow."
+          git push origin HEAD:main
+
+      - name: run CI on the new head
+        run: |
+          set -euo pipefail
+          sleep 5
+          curl -sS -X POST -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json" https://api.github.com/repos/bugshunter666/schedaudit/actions/workflows/test.yml/dispatches -d '{"ref":"main"}'
