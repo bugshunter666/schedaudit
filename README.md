@@ -16,7 +16,7 @@ unclaimed on PyPI, not ours.
 
 ```
 $ schedaudit
-schedaudit 0.2.0
+schedaudit 0.2.2
   4 jobs from 2 sources
 
 PROBLEMS
@@ -47,7 +47,7 @@ PATH=/tmp/stub:$PATH schedaudit --cron-only
 ```
 
 ```
-schedaudit 0.2.0
+schedaudit 0.2.2
   5 jobs from 3 sources
 
 PROBLEMS
