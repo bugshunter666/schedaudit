@@ -1,0 +1,35 @@
+name: version-0.2.2
+
+on:
+  push:
+    paths:
+      - .github/workflows/version-022c.yml
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: apply the three-line version fix
+        run: |
+          set -euo pipefail
+          sed -i 's/^__version__ = "0\.2\.0"$/__version__ = "0.2.2"/' schedaudit/__init__.py
+          sed -i 's/^version = "0\.2\.1"$/version = "0.2.2"/' pyproject.toml
+          sed -i 's/^schedaudit 0\.2\.0$/schedaudit 0.2.2/' README.md
+          grep -n '__version__' schedaudit/__init__.py
+          grep -n '^version' pyproject.toml
+          grep -n '^schedaudit 0\.2\.2$' README.md
+
+      - name: commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "bugshunter666"
+          git config user.email "ahmedayman1234dsaa@gmail.com"
+          git rm -q .github/workflows/version-022.yml .github/workflows/version-022b.yml .github/workflows/version-022c.yml
+          git add -A
+          git commit -m "v0.2.2: version string, pyproject and the two README examples agree" -m "0.2.1 bumped pyproject but not __version__, so the published 0.2.1 reported itself as 0.2.0 at runtime. No behaviour change."
+          git push origin HEAD:main
