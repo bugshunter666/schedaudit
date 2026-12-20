@@ -23,7 +23,8 @@ classifiers = [
 schedaudit = "schedaudit.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/ahmedayman/schedaudit"
+Homepage = "https://github.com/bugshunter666/schedaudit"
 
 [tool.setuptools]
 packages = ["schedaudit"]
+
