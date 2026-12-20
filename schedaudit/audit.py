@@ -81,12 +81,19 @@ def parse_timers(payload: str) -> List[Job]:
     for entry in data if isinstance(data, list) else []:
         unit = entry.get("unit") or ""
         activates = entry.get("activates") or ""
+        next_run = entry.get("next")
+        last_run = entry.get("last")
+        # `next` and `last` are strings on some systemd versions and integer
+        # microsecond timestamps on others. The schedule column is only ever
+        # compared and printed, so anything that is not text becomes "n/a"
+        # rather than crashing the whole audit.
+        schedule = next_run if isinstance(next_run, str) and next_run else "n/a"
         jobs.append(Job(
             source=f"timer:{unit}",
-            schedule=entry.get("next") or "n/a",
-            command=activates or "(no unit)",
-            next_run=entry.get("next"),
-            last_run=entry.get("last"),
+            schedule=schedule,
+            command=activates if isinstance(activates, str) and activates else "(no unit)",
+            next_run=next_run if isinstance(next_run, (str, int)) else None,
+            last_run=last_run if isinstance(last_run, (str, int)) else None,
         ))
     return jobs
 
@@ -123,7 +130,9 @@ def resolve(binary: str) -> Optional[str]:
 
 
 def normalise(schedule: str) -> str:
-    return " ".join(schedule.lower().split())
+    # systemd's JSON reports some time fields as numbers, not strings, so a
+    # schedule that reaches here may be an int even though the type says str.
+    return " ".join(str(schedule).lower().split())
 
 
 def audit(jobs: List[Job]) -> List[Finding]:

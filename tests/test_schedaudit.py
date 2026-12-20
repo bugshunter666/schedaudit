@@ -30,6 +30,24 @@ class ParseTests(unittest.TestCase):
     def test_comments_and_blank_lines_are_skipped(self):
         self.assertEqual(parse_crontab("\n# x\n\n", "s"), [])
 
+    def test_timers_with_numeric_timestamps(self):
+        """systemd 249+ reports next/last as integer microseconds.
+
+        A timer with a numeric timestamp used to reach the duplicate check as an
+        int and crash on .lower(), which only shows up on a machine where
+        systemd is actually running. The parse has to survive it.
+        """
+        payload = json.dumps([
+            {"unit": "backup.timer", "activates": "/usr/bin/true",
+             "next": 1700000000000000, "last": 1699990000000000},
+        ])
+        jobs = parse_timers(payload)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0].schedule, "n/a")
+        self.assertEqual(jobs[0].command, "/usr/bin/true")
+        # The audit is where the crash used to happen.
+        self.assertEqual(audit(jobs), [])
+
     def test_timers_from_json(self):
         payload = json.dumps([
             {"unit": "backup.timer", "activates": "backup.service",
